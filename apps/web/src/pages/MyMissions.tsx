@@ -1,20 +1,78 @@
-import type { Mission } from '@leap/shared';
+import type { Mission, Period } from '@leap/shared';
 import { useState } from 'preact/hooks';
 import { ProgressBar } from '../components/ProgressBar';
+import { Rings } from '../components/Rings';
 import { api } from '../lib/api';
-import { formatDate, formatGoal } from '../lib/format';
+import { useAuth } from '../lib/auth';
+import { formatDate, formatEndsIn, formatGoal } from '../lib/format';
 import { useData } from '../lib/hooks';
+
+const PERIOD_ICONS: Record<Period, string> = { once: '🎯', daily: '☀️', weekly: '📅', monthly: '🗓️' };
+const PERIOD_NAMES: Record<Period, string> = { once: 'One-off', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
 
 export function MyMissions() {
   const { data, error, reload } = useData(api.me.missions);
 
   return (
     <section>
-      <h1>My missions</h1>
       {error && <p class="error">{error}</p>}
-      {data?.length === 0 && <p class="muted">No missions yet. Your admin will assign some soon.</p>}
-      <div class="grid">
-        {data?.map((m) => <MissionCard key={m.id} mission={m} onChange={reload} />)}
+      {data?.length === 0 && (
+        <>
+          <h1>My missions</h1>
+          <p class="muted">No missions yet. Your admin will assign some soon.</p>
+        </>
+      )}
+      {data && data.length > 0 && (
+        <>
+          <Summary missions={data} />
+          <h2 class="section-title">
+            My missions <small>Periods use UTC · weeks start Monday</small>
+          </h2>
+          <div class="grid">
+            {data.map((m) => <MissionCard key={m.id} mission={m} onChange={reload} />)}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Summary({ missions }: { missions: Mission[] }) {
+  const { user } = useAuth();
+  let target = 0, approved = 0, pending = 0, complete = 0;
+  for (const { progress: p } of missions) {
+    target += p.target;
+    approved += Math.min(p.approved, p.target);
+    pending += p.pending;
+    if (p.complete) complete++;
+  }
+  const goals = approved / target;
+  const logged = Math.min(1, (approved + pending) / target);
+  const name = user?.name ?? '';
+  const heading = complete === missions.length ? `All done, ${name}! 🎉` : approved > 0 ? `Nice work, ${name}` : `Let's go, ${name}`;
+
+  return (
+    <section class="summary">
+      <Rings
+        value={`${Math.round(goals * 100)}%`}
+        caption="of goals"
+        rings={[
+          { value: goals, color: 'var(--accent)' },
+          { value: complete / missions.length, color: 'var(--blue)' },
+          { value: logged, color: 'var(--pending)' },
+        ]}
+      />
+      <div>
+        <h1>{heading}</h1>
+        <p class="muted">
+          {complete} of {missions.length} missions complete
+          {pending > 0 && ` · ${pending} waiting for review`}
+        </p>
+        <ul class="ring-keys">
+          <li style={{ '--key': 'var(--accent)' }}>Goals approved {approved}/{target}</li>
+          <li style={{ '--key': 'var(--blue)' }}>Missions complete {complete}/{missions.length}</li>
+          <li style={{ '--key': 'var(--pending)' }}>Logged, incl. pending {approved + pending}/{target}</li>
+        </ul>
       </div>
     </section>
   );
@@ -27,6 +85,7 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
   const [showHistory, setShowHistory] = useState(false);
   const { progress } = mission;
   const full = progress.approved + progress.pending >= progress.target;
+  const endsIn = formatEndsIn(progress.periodEnd);
 
   const log = async (e: Event) => {
     e.preventDefault();
@@ -45,13 +104,22 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
 
   return (
     <article class={`card mission ${progress.complete ? 'done' : ''}`}>
-      <p class="mission-desc">{mission.description}</p>
-      <p class="muted small">Goal: {formatGoal(mission.targetCount, mission.period)}</p>
+      <div class="mission-top">
+        <span class="mission-icon" aria-hidden="true">{PERIOD_ICONS[mission.period]}</span>
+        <div class="mission-title">
+          <p class="mission-desc">{mission.description}</p>
+          <small class="muted">
+            {formatGoal(mission.targetCount, mission.period)}
+            {endsIn && ` · ${endsIn}`}
+          </small>
+        </div>
+        <span class="pill">{PERIOD_NAMES[mission.period]}</span>
+      </div>
       <ProgressBar progress={progress} />
       {progress.complete ? (
-        <p class="success">✓ Mission complete{mission.period !== 'once' && ' for this period'}!</p>
+        <p class="success">✓ Complete{mission.period !== 'once' && ' for this period'}</p>
       ) : full ? (
-        <p class="muted small">Waiting for admin review.</p>
+        <p class="waiting">Waiting for review</p>
       ) : (
         <form onSubmit={log} class="row">
           <input
