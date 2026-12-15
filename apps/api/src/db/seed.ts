@@ -1,0 +1,37 @@
+import { createNodeDb } from './node';
+import { missionTemplates, missions, users } from './schema';
+
+const db = createNodeDb();
+const now = Date.now();
+
+const existing = await db.select().from(users).limit(1);
+if (existing.length > 0) {
+  console.log('Database already has users, skipping seed');
+  process.exit(0);
+}
+
+const [admin, ana, bruno] = await db
+  .insert(users)
+  .values([
+    { email: 'admin@leap.dev', name: 'Admin', role: 'admin', createdAt: now },
+    { email: 'ana@leap.dev', name: 'Ana', role: 'user', createdAt: now },
+    { email: 'bruno@leap.dev', name: 'Bruno', role: 'user', createdAt: now },
+  ])
+  .returning();
+
+const [reading, gym, course] = await db
+  .insert(missionTemplates)
+  .values([
+    { description: 'Read for 30 minutes', targetCount: 17, period: 'monthly', createdBy: admin!.id, createdAt: now },
+    { description: 'Go to the gym', targetCount: 3, period: 'weekly', createdBy: admin!.id, createdAt: now },
+    { description: 'Finish the onboarding course', targetCount: 1, period: 'once', createdBy: admin!.id, createdAt: now },
+  ])
+  .returning();
+
+await db.insert(missions).values([
+  { templateId: reading!.id, userId: ana!.id, assignedBy: admin!.id, createdAt: now },
+  { templateId: gym!.id, userId: ana!.id, assignedBy: admin!.id, createdAt: now },
+  { templateId: course!.id, userId: bruno!.id, assignedBy: admin!.id, createdAt: now },
+]);
+
+console.log('Seeded 3 users, 3 templates, 3 missions');

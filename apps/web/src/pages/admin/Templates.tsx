@@ -1,0 +1,121 @@
+import { PERIODS, type MissionTemplate } from '@leap/shared';
+import { useState } from 'preact/hooks';
+import { api, type TemplateInput } from '../../lib/api';
+import { formatGoal } from '../../lib/format';
+import { useData } from '../../lib/hooks';
+
+const empty: TemplateInput = { description: '', targetCount: 1, period: 'once' };
+
+export function Templates() {
+  const { data, error, reload } = useData(api.admin.templates);
+  const [editing, setEditing] = useState<MissionTemplate | null>(null);
+
+  return (
+    <section>
+      <h1>Mission templates</h1>
+      <TemplateForm
+        key={editing?.id ?? 'new'}
+        initial={editing ?? empty}
+        title={editing ? 'Edit template' : 'New template'}
+        onCancel={editing ? () => setEditing(null) : undefined}
+        onSave={async (input) => {
+          if (editing) await api.admin.updateTemplate(editing.id, input);
+          else await api.admin.createTemplate(input);
+          setEditing(null);
+          reload();
+        }}
+      />
+      {error && <p class="error">{error}</p>}
+      <table>
+        <tbody>
+          {data?.map((t) => (
+            <tr key={t.id}>
+              <td>{t.description}</td>
+              <td class="muted small">{formatGoal(t.targetCount, t.period)}</td>
+              <td class="actions">
+                <button class="secondary" onClick={() => setEditing(t)}>Edit</button>
+                <button
+                  class="secondary"
+                  onClick={async () => {
+                    if (!confirm('Archive this template? Assigned missions keep working.')) return;
+                    await api.admin.archiveTemplate(t.id);
+                    reload();
+                  }}
+                >
+                  Archive
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function TemplateForm(props: {
+  initial: TemplateInput;
+  title: string;
+  onSave: (input: TemplateInput) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const [form, setForm] = useState<TemplateInput>({
+    description: props.initial.description,
+    targetCount: props.initial.targetCount,
+    period: props.initial.period,
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    try {
+      await props.onSave(form);
+      setForm(empty);
+      setError(null);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <form class="card" onSubmit={submit}>
+      <h2>{props.title}</h2>
+      <label>
+        Description
+        <textarea
+          required
+          rows={2}
+          value={form.description}
+          onInput={(e) => setForm({ ...form, description: e.currentTarget.value })}
+        />
+      </label>
+      <div class="row">
+        <label>
+          Times
+          <input
+            type="number"
+            min={1}
+            max={1000}
+            required
+            value={form.targetCount}
+            onInput={(e) => setForm({ ...form, targetCount: Number(e.currentTarget.value) })}
+          />
+        </label>
+        <label>
+          Period
+          <select value={form.period} onChange={(e) => setForm({ ...form, period: e.currentTarget.value as TemplateInput['period'] })}>
+            {PERIODS.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p class="muted small">Goal: {formatGoal(form.targetCount || 1, form.period)}</p>
+      {error && <p class="error">{error}</p>}
+      <div class="row">
+        <button>Save</button>
+        {props.onCancel && <button type="button" class="secondary" onClick={props.onCancel}>Cancel</button>}
+      </div>
+    </form>
+  );
+}
