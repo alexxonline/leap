@@ -1,7 +1,9 @@
-import type { CompletionStatus } from '@leap/shared';
+import type { AdminCompletion, CompletionStatus } from '@leap/shared';
 import { useState } from 'preact/hooks';
+import { ProofView } from '../../components/ProofInput';
 import { api } from '../../lib/api';
-import { formatDate } from '../../lib/format';
+import { formatBytes, formatDate } from '../../lib/format';
+import { shrinkProof } from '../../lib/shrink';
 import { useData } from '../../lib/hooks';
 
 export function Review() {
@@ -10,10 +12,24 @@ export function Review() {
 
   const [reviewError, setReviewError] = useState<string | null>(null);
 
-  const review = async (id: number, s: 'approved' | 'rejected') => {
+  const review = async (c: AdminCompletion, s: 'approved' | 'rejected') => {
     try {
-      await api.admin.review(id, s);
+      await api.admin.review(c.id, s);
       setReviewError(null);
+    } catch (err) {
+      setReviewError((err as Error).message);
+      return;
+    }
+    // The review is saved; shrinking is a separate, best-effort step that toasts on failure.
+    if (c.proofType === 'image' && c.imageSize !== null) await shrinkProof(c.id);
+    reload();
+  };
+
+  const deleteImage = async (c: AdminCompletion) => {
+    const warning = c.status === 'pending' ? ' It is still pending, so you will have to review it without the image.' : '';
+    if (!confirm(`Delete this image proof (${formatBytes(c.imageSize ?? 0)})?${warning}`)) return;
+    try {
+      await api.admin.deleteProof(c.id);
       reload();
     } catch (err) {
       setReviewError((err as Error).message);
@@ -41,12 +57,28 @@ export function Review() {
               <td>
                 {c.description}
                 {c.note && <div class="small muted">"{c.note}"</div>}
+                {c.proofType && (
+                  <div>
+                    <ProofView
+                      proofType={c.proofType}
+                      proof={c.proof}
+                      imageSize={c.imageSize}
+                      imageUrl={api.admin.proofImageUrl(c.id)}
+                    />
+                    {c.proofType === 'image' && c.imageSize !== null && (
+                      <span class="small muted">
+                        {formatBytes(c.imageSize)} ·{' '}
+                        <button class="link small" onClick={() => deleteImage(c)}>delete image</button>
+                      </span>
+                    )}
+                  </div>
+                )}
               </td>
               <td class="small muted">{formatDate(c.createdAt)}</td>
               <td class="actions">
-                {c.status !== 'approved' && <button onClick={() => review(c.id, 'approved')}>Approve</button>}
+                {c.status !== 'approved' && <button onClick={() => review(c, 'approved')}>Approve</button>}
                 {c.status !== 'rejected' && (
-                  <button class="secondary" onClick={() => review(c.id, 'rejected')}>Reject</button>
+                  <button class="secondary" onClick={() => review(c, 'rejected')}>Reject</button>
                 )}
               </td>
             </tr>

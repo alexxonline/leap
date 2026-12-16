@@ -1,6 +1,7 @@
 import type { Mission, Period } from '@leap/shared';
 import { useState } from 'preact/hooks';
 import { ProgressBar } from '../components/ProgressBar';
+import { ProofInput, ProofView } from '../components/ProofInput';
 import { Rings } from '../components/Rings';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -80,6 +81,7 @@ function Summary({ missions }: { missions: Mission[] }) {
 
 function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => void }) {
   const [note, setNote] = useState('');
+  const [proof, setProof] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -87,13 +89,21 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
   const full = progress.approved + progress.pending >= progress.target;
   const endsIn = formatEndsIn(progress.periodEnd);
 
+  const { proofType } = mission;
+  const missingProof = proofType !== null && !proof.trim();
+
   const log = async (e: Event) => {
     e.preventDefault();
+    if (missingProof) {
+      setError('Add your proof before submitting');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await api.me.logCompletion(mission.id, note || undefined);
+      await api.me.logCompletion(mission.id, { note: note || undefined, proof: proofType ? proof : undefined });
       setNote('');
+      setProof('');
       onChange();
     } catch (err) {
       setError((err as Error).message);
@@ -121,14 +131,31 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
       ) : full ? (
         <p class="waiting">Waiting for review</p>
       ) : (
-        <form onSubmit={log} class="row">
-          <input
-            placeholder="Note (optional)"
-            value={note}
-            onInput={(e) => setNote(e.currentTarget.value)}
-            maxLength={1000}
-          />
-          <button disabled={busy}>I did it</button>
+        <form onSubmit={log} class={proofType ? 'log-form' : 'row'}>
+          {proofType && <ProofInput type={proofType} value={proof} onChange={setProof} />}
+          {proofType ? (
+            <div class="row">
+              {proofType !== 'text' && (
+                <input
+                  placeholder="Note (optional)"
+                  value={note}
+                  onInput={(e) => setNote(e.currentTarget.value)}
+                  maxLength={1000}
+                />
+              )}
+              <button disabled={busy || missingProof}>I did it</button>
+            </div>
+          ) : (
+            <>
+              <input
+                placeholder="Note (optional)"
+                value={note}
+                onInput={(e) => setNote(e.currentTarget.value)}
+                maxLength={1000}
+              />
+              <button disabled={busy}>I did it</button>
+            </>
+          )}
         </form>
       )}
       {error && <p class="error">{error}</p>}
@@ -152,6 +179,7 @@ function History({ mission, onChange }: { mission: Mission; onChange: () => void
           <span class={`status ${c.status}`}>{c.status}</span>
           <span class="small">{formatDate(c.createdAt)}</span>
           {c.note && <span class="small muted">"{c.note}"</span>}
+          <ProofView proofType={c.proofType} proof={c.proof} imageSize={c.imageSize} imageUrl={api.me.proofImageUrl(c.id)} />
           {c.status === 'pending' && (
             <button
               class="link small"

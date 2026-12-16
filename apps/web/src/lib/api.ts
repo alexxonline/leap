@@ -3,10 +3,15 @@ import type {
   AdminMission,
   Completion,
   CompletionStatus,
+  ImagePurgeFilter,
   Mission,
   MissionTemplate,
   Period,
+  ProofType,
   Role,
+  ShrinkResult,
+  StorageStats,
+  StorageTotal,
   User,
 } from '@leap/shared';
 
@@ -45,7 +50,7 @@ const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body 
 const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body);
 const del = (path: string) => request<void>('DELETE', path);
 
-export type TemplateInput = { description: string; targetCount: number; period: Period };
+export type TemplateInput = { description: string; targetCount: number; period: Period; proofType: ProofType | null };
 export type UserInput = { email: string; name: string; role: Role };
 
 export const api = {
@@ -59,7 +64,9 @@ export const api = {
   me: {
     missions: () => get<Mission[]>('/me/missions'),
     completions: (missionId: number) => get<Completion[]>(`/me/missions/${missionId}/completions`),
-    logCompletion: (missionId: number, note?: string) => post<Completion>(`/me/missions/${missionId}/completions`, { note }),
+    logCompletion: (missionId: number, input: { note?: string; proof?: string }) =>
+      post<Completion>(`/me/missions/${missionId}/completions`, input),
+    proofImageUrl: (completionId: number) => `/api/me/completions/${completionId}/proof`,
     withdraw: (completionId: number) => del(`/me/completions/${completionId}`),
   },
   admin: {
@@ -74,6 +81,13 @@ export const api = {
     assign: (templateId: number, userIds: number[]) => post('/admin/missions', { templateId, userIds }),
     archiveMission: (id: number) => del(`/admin/missions/${id}`),
     completions: (status: CompletionStatus = 'pending') => get<AdminCompletion[]>(`/admin/completions?status=${status}`),
+    proofImageUrl: (completionId: number) => `/api/admin/completions/${completionId}/proof`,
     review: (id: number, status: 'approved' | 'rejected') => post(`/admin/completions/${id}/review`, { status }),
+    shrinkProof: (completionId: number) => post<ShrinkResult>(`/admin/completions/${completionId}/proof/shrink`),
+    deleteProof: (completionId: number) => del(`/admin/completions/${completionId}/proof`),
+    storage: () => get<StorageStats>('/admin/storage'),
+    purgePreview: (f: ImagePurgeFilter) =>
+      get<StorageTotal>(`/admin/storage/purge?status=${f.status}&olderThanDays=${f.olderThanDays}`),
+    purge: (f: ImagePurgeFilter) => post<StorageTotal>('/admin/storage/purge', f),
   },
 };

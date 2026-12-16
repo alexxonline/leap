@@ -1,5 +1,5 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { COMPLETION_STATUSES, PERIODS, ROLES } from '@leap/shared';
+import { COMPLETION_STATUSES, PERIODS, PROOF_TYPES, ROLES } from '@leap/shared';
 
 // All timestamps are stored as integer milliseconds since epoch (UTC).
 
@@ -29,6 +29,8 @@ export const missionTemplates = sqliteTable('mission_templates', {
   description: text('description').notNull(),
   targetCount: integer('target_count').notNull().default(1),
   period: text('period', { enum: PERIODS }).notNull().default('once'),
+  /** Proof required to log a completion; null means none. */
+  proofType: text('proof_type', { enum: PROOF_TYPES }),
   createdBy: integer('created_by').references(() => users.id),
   createdAt: integer('created_at').notNull(),
   archivedAt: integer('archived_at'),
@@ -61,6 +63,10 @@ export const completions = sqliteTable(
       .notNull()
       .references(() => missions.id, { onDelete: 'cascade' }),
     note: text('note'),
+    /** Snapshot of the template's proof type at logging time. */
+    proofType: text('proof_type', { enum: PROOF_TYPES }),
+    /** Text, URL, or (for images) a base64 data URL. */
+    proof: text('proof'),
     status: text('status', { enum: COMPLETION_STATUSES }).notNull().default('pending'),
     createdAt: integer('created_at').notNull(),
     reviewedAt: integer('reviewed_at'),

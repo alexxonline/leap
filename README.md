@@ -20,15 +20,15 @@ npm run dev           # API on :8787, web on http://localhost:5173
 
 Open http://localhost:5173 and pick a user in the **login simulator**. The seed data has:
 - `Admin` (admin)
-- `Ana` with "Read for 30 minutes, 17×/month" and "Gym, 3×/week"
-- `Bruno` with "Finish the onboarding course, 1× in total"
+- `Ana` with "Read for 30 minutes, 17×/month" and "Gym, 3×/week" (image proof)
+- `Bruno` with "Finish the onboarding course, 1× in total" (link proof)
 
 ## Domain model
 
 - **users**: `role` is `admin` or `user`.
-- **mission_templates**: `description`, `targetCount`, `period` (`once | daily | weekly | monthly`). Add new mission properties here.
+- **mission_templates**: `description`, `targetCount`, `period` (`once | daily | weekly | monthly`), `proofType` (`text | link | image`, or null for no proof). Add new mission properties here.
 - **missions**: a template assigned to a user. Removing a mission archives it (soft delete).
-- **completions**: logged by the user, starting as `pending`. An admin sets them to `approved` or `rejected`.
+- **completions**: logged by the user, starting as `pending`. An admin sets them to `approved` or `rejected`. If the template requires proof, the completion must carry it; `proofType` is snapshotted on the completion. Image proofs are resized in the browser and stored as data URLs (≤1.5 MB; the server checks the file signature and caps the request body), served by `GET /api/{me,admin}/completions/:id/proof`. After an admin reviews the completion, the web app calls `POST /api/admin/completions/:id/proof/shrink`, which shrinks the image to a 100px-wide JPEG thumbnail ([`@cf-wasm/photon`](https://www.npmjs.com/package/@cf-wasm/photon), WASM, runs on Node and Workers). It's a separate request so that if it fails (e.g. the CPU limit on the Workers free plan), the review is already saved and the original image is kept; the admin gets a toast. The admin **Storage** page shows how much space proofs use, and lets you shrink or delete single images, or bulk-delete images of completions reviewed more than N days ago.
 - **sessions**: cookie sessions, shared by every login provider.
 
 **Progress:** a mission is complete for the current period when the number of *approved* completions logged in that period reaches `targetCount`. A completion belongs to the period it was **logged** in, not the period it was approved in. Periods use UTC, and weeks start on Monday (`packages/shared/src/index.ts`). Users can't log more than the target (approved + pending) in a period.

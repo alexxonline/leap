@@ -1,12 +1,14 @@
 import type { ComponentChildren } from 'preact';
 import { useLocation } from 'preact-iso';
 import { useAuth } from '../lib/auth';
+import { Toaster } from './Toast';
 
 const adminLinks = [
   ['/admin/review', 'Review'],
   ['/admin/missions', 'Missions'],
   ['/admin/templates', 'Templates'],
   ['/admin/users', 'Users'],
+  ['/admin/storage', 'Storage'],
 ] as const;
 
 export function Layout({ children }: { children: ComponentChildren }) {
@@ -42,6 +44,7 @@ export function Layout({ children }: { children: ComponentChildren }) {
         </div>
       </header>
       <main>{children}</main>
+      <Toaster />
     </>
   );
 }

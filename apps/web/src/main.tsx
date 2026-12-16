@@ -7,6 +7,7 @@ import { Login } from './pages/Login';
 import { MyMissions } from './pages/MyMissions';
 import { Missions } from './pages/admin/Missions';
 import { Review } from './pages/admin/Review';
+import { Storage } from './pages/admin/Storage';
 import { Templates } from './pages/admin/Templates';
 import { Users } from './pages/admin/Users';
 import './styles.css';
@@ -37,6 +38,7 @@ const AdminReview = page(Review, true);
 const AdminMissions = page(Missions, true);
 const AdminTemplates = page(Templates, true);
 const AdminUsers = page(Users, true);
+const AdminStorage = page(Storage, true);
 
 function App() {
   const { ready } = useAuth();
@@ -49,6 +51,7 @@ function App() {
       <Route path="/admin/missions" component={AdminMissions} />
       <Route path="/admin/templates" component={AdminTemplates} />
       <Route path="/admin/users" component={AdminUsers} />
+      <Route path="/admin/storage" component={AdminStorage} />
       <Route default component={Home} />
     </Router>
   );

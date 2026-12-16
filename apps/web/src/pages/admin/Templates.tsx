@@ -1,10 +1,10 @@
-import { PERIODS, type MissionTemplate } from '@leap/shared';
+import { PERIODS, PROOF_LABELS, PROOF_TYPES, type MissionTemplate, type ProofType } from '@leap/shared';
 import { useState } from 'preact/hooks';
 import { api, type TemplateInput } from '../../lib/api';
 import { formatGoal } from '../../lib/format';
 import { useData } from '../../lib/hooks';
 
-const empty: TemplateInput = { description: '', targetCount: 1, period: 'once' };
+const empty: TemplateInput = { description: '', targetCount: 1, period: 'once', proofType: null };
 
 export function Templates() {
   const { data, error, reload } = useData(api.admin.templates);
@@ -31,7 +31,10 @@ export function Templates() {
           {data?.map((t) => (
             <tr key={t.id}>
               <td>{t.description}</td>
-              <td class="muted small">{formatGoal(t.targetCount, t.period)}</td>
+              <td class="muted small">
+                {formatGoal(t.targetCount, t.period)}
+                {t.proofType && <div>Proof: {PROOF_LABELS[t.proofType].toLowerCase()}</div>}
+              </td>
               <td class="actions">
                 <button class="secondary" onClick={() => setEditing(t)}>Edit</button>
                 <button
@@ -63,6 +66,7 @@ function TemplateForm(props: {
     description: props.initial.description,
     targetCount: props.initial.targetCount,
     period: props.initial.period,
+    proofType: props.initial.proofType,
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -109,8 +113,22 @@ function TemplateForm(props: {
             ))}
           </select>
         </label>
+        <label>
+          Proof
+          <select
+            value={form.proofType ?? ''}
+            onChange={(e) => setForm({ ...form, proofType: (e.currentTarget.value || null) as ProofType | null })}
+          >
+            <option value="">Not required</option>
+            {PROOF_TYPES.map((p) => (
+              <option key={p} value={p}>{PROOF_LABELS[p]}</option>
+            ))}
+          </select>
+        </label>
       </div>
-      <p class="muted small">Goal: {formatGoal(form.targetCount || 1, form.period)}</p>
+      <p class="muted small">Goal: {formatGoal(form.targetCount || 1, form.period)}
+        {form.proofType && ` · users must attach ${form.proofType === 'image' ? 'an image' : form.proofType === 'link' ? 'a link' : 'a text'} as proof`}
+      </p>
       {error && <p class="error">{error}</p>}
       <div class="row">
         <button>Save</button>

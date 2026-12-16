@@ -1,13 +1,26 @@
 import { zValidator } from '@hono/zod-validator';
-import { and, asc, desc, eq, gte, isNull, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import { COMPLETION_STATUSES, PERIODS, periodRange, ROLES } from '@leap/shared';
+import {
+  COMPLETION_STATUSES,
+  IMAGE_PURGE_STATUSES,
+  PERIODS,
+  periodRange,
+  PROOF_TYPES,
+  ROLES,
+  type CompletionStatus,
+  type ImagePurgeFilter,
+  type ShrinkResult,
+  type StorageStats,
+  type StorageTotal,
+} from '@leap/shared';
 import { currentUser, requireAdmin } from '../auth/session';
 import type { Db } from '../db';
 import { completions, missions, missionTemplates, users } from '../db/schema';
 import { listMissions } from '../lib/missions';
+import { imageResponse, imageSize, listedProof, shrinkImageProof } from '../lib/proof';
 import type { AppEnv } from '../types';
 
 const idParam = zValidator('param', z.object({ id: z.coerce.number().int() }));
@@ -25,6 +38,7 @@ const templateInput = z.object({
   description: z.string().trim().min(1).max(2000),
   targetCount: z.number().int().min(1).max(1000),
   period: z.enum(PERIODS),
+  proofType: z.enum(PROOF_TYPES).nullable(),
 });
 
 /** Throws if approving this completion would exceed the target of the period it was logged in. */
@@ -57,6 +71,34 @@ async function assertBelowTarget(db: Db, completionId: number) {
   if (approved.length >= row.target) {
     throw new HTTPException(409, { message: 'Target already reached for that period' });
   }
+}
+
+const DAY = 86_400_000;
+
+/** Image proofs that are still stored. */
+const hasImage = and(eq(completions.proofType, 'image'), isNotNull(completions.proof));
+
+const purgeFilter = z.object({
+  status: z.enum(IMAGE_PURGE_STATUSES),
+  olderThanDays: z.coerce.number().int().min(0).max(3650),
+});
+
+/** Stored images matching a bulk-deletion filter. Pending completions are never included. */
+function purgeWhere({ status, olderThanDays }: ImagePurgeFilter, now: number) {
+  return and(
+    hasImage,
+    status === 'reviewed' ? ne(completions.status, 'pending') : eq(completions.status, status),
+    lte(completions.reviewedAt, now - olderThanDays * DAY),
+  );
+}
+
+const bytes = (col: SQL | typeof completions.proof) =>
+  sql<number>`coalesce(sum(length(cast(${col} as blob))), 0)`.mapWith(Number);
+const count = () => sql<number>`count(*)`.mapWith(Number);
+
+async function imageTotals(db: Db, where: SQL | undefined): Promise<StorageTotal> {
+  const [row] = await db.select({ count: count(), bytes: bytes(completions.proof) }).from(completions).where(where);
+  return row ?? { count: 0, bytes: 0 };
 }
 
 export const admin = new Hono<AppEnv>()
@@ -153,6 +195,9 @@ export const admin = new Hono<AppEnv>()
         id: completions.id,
         missionId: completions.missionId,
         note: completions.note,
+        proofType: completions.proofType,
+        proof: listedProof,
+        imageSize,
         status: completions.status,
         createdAt: completions.createdAt,
         reviewedAt: completions.reviewedAt,
@@ -169,6 +214,47 @@ export const admin = new Hono<AppEnv>()
       .limit(200);
     return c.json(rows);
   })
+  .get('/completions/:id/proof', idParam, async (c) => {
+    const [row] = await c.var.db
+      .select({ proof: completions.proof })
+      .from(completions)
+      .where(and(eq(completions.id, c.req.valid('param').id), eq(completions.proofType, 'image')));
+    return imageResponse(row?.proof ?? null);
+  })
+  /**
+   * Shrinks a reviewed completion's image to a thumbnail. Kept separate from the
+   * review so that, if this request fails (e.g. CPU limit on the Workers free
+   * plan), the review is already saved and the original image is untouched.
+   */
+  .post('/completions/:id/proof/shrink', idParam, async (c) => {
+    const id = c.req.valid('param').id;
+    const [row] = await c.var.db
+      .select({ proof: completions.proof, status: completions.status })
+      .from(completions)
+      .where(and(eq(completions.id, id), hasImage));
+    if (!row) throw new HTTPException(404, { message: 'No image proof' });
+    if (row.status === 'pending') throw new HTTPException(409, { message: 'Review the completion first' });
+    const bytesBefore = row.proof!.length;
+    let thumbnail: string | null;
+    try {
+      thumbnail = shrinkImageProof(row.proof);
+    } catch (err) {
+      console.error('Could not shrink image proof', id, err);
+      return c.json<ShrinkResult>({ result: 'failed', bytesBefore });
+    }
+    if (!thumbnail || thumbnail.length >= bytesBefore) return c.json<ShrinkResult>({ result: 'unchanged', bytesBefore });
+    await c.var.db.update(completions).set({ proof: thumbnail }).where(eq(completions.id, id));
+    return c.json<ShrinkResult>({ result: 'shrunk', bytesBefore, bytesAfter: thumbnail.length });
+  })
+  .delete('/completions/:id/proof', idParam, async (c) => {
+    const [row] = await c.var.db
+      .update(completions)
+      .set({ proof: null })
+      .where(and(eq(completions.id, c.req.valid('param').id), hasImage))
+      .returning({ id: completions.id });
+    if (!row) throw new HTTPException(404, { message: 'No image proof' });
+    return c.body(null, 204);
+  })
   .post(
     '/completions/:id/review',
     idParam,
@@ -177,12 +263,72 @@ export const admin = new Hono<AppEnv>()
       const { id } = c.req.valid('param');
       const { status } = c.req.valid('json');
       if (status === 'approved') await assertBelowTarget(c.var.db, id);
+      // Image proofs are shrunk afterwards by a separate request (see `/completions/:id/proof/shrink`).
       const [row] = await c.var.db
         .update(completions)
         .set({ status, reviewedAt: Date.now(), reviewedBy: currentUser(c).id })
         .where(eq(completions.id, id))
-        .returning();
+        .returning({ id: completions.id, status: completions.status, reviewedAt: completions.reviewedAt });
       if (!row) throw new HTTPException(404, { message: 'Completion not found' });
       return c.json(row);
     },
-  );
+  )
+
+  // ---- Storage ----
+  .get('/storage', async (c) => {
+    const db = c.var.db;
+    // Text proofs (not images) and notes; `cast(... as blob)` measures bytes, not characters.
+    const textBytes = sql`coalesce(case when ${completions.proofType} = 'image' then null else ${completions.proof} end, '') || coalesce(${completions.note}, '')`;
+    const [images, [text], statusRows, byUser, largest] = await Promise.all([
+      imageTotals(db, hasImage),
+      db
+        .select({ count: count(), bytes: bytes(textBytes) })
+        .from(completions)
+        .where(sql`length(${textBytes}) > 0`),
+      db
+        .select({ status: completions.status, count: count(), bytes: bytes(completions.proof) })
+        .from(completions)
+        .where(hasImage)
+        .groupBy(completions.status),
+      db
+        .select({ userId: users.id, userName: users.name, count: count(), bytes: bytes(completions.proof) })
+        .from(completions)
+        .innerJoin(missions, eq(missions.id, completions.missionId))
+        .innerJoin(users, eq(users.id, missions.userId))
+        .where(hasImage)
+        .groupBy(users.id)
+        .orderBy(desc(bytes(completions.proof))),
+      db
+        .select({
+          completionId: completions.id,
+          userName: users.name,
+          description: missionTemplates.description,
+          status: completions.status,
+          createdAt: completions.createdAt,
+          bytes: sql<number>`length(${completions.proof})`.mapWith(Number),
+        })
+        .from(completions)
+        .innerJoin(missions, eq(missions.id, completions.missionId))
+        .innerJoin(users, eq(users.id, missions.userId))
+        .innerJoin(missionTemplates, eq(missionTemplates.id, missions.templateId))
+        .where(hasImage)
+        .orderBy(sql`length(${completions.proof}) desc`)
+        .limit(20),
+    ]);
+    const byStatus = Object.fromEntries(COMPLETION_STATUSES.map((s) => [s, { count: 0, bytes: 0 }])) as Record<
+      CompletionStatus,
+      StorageTotal
+    >;
+    for (const { status, ...total } of statusRows) byStatus[status] = total;
+    return c.json<StorageStats>({ images, text: text ?? { count: 0, bytes: 0 }, byStatus, byUser, largest });
+  })
+  /** How many images (and bytes) a bulk deletion would remove. */
+  .get('/storage/purge', zValidator('query', purgeFilter), async (c) => {
+    return c.json(await imageTotals(c.var.db, purgeWhere(c.req.valid('query'), Date.now())));
+  })
+  .post('/storage/purge', zValidator('json', purgeFilter), async (c) => {
+    const where = purgeWhere(c.req.valid('json'), Date.now());
+    const freed = await imageTotals(c.var.db, where);
+    await c.var.db.update(completions).set({ proof: null }).where(where);
+    return c.json(freed);
+  });
