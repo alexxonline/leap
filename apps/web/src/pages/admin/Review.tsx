@@ -76,9 +76,12 @@ export function Review() {
               </td>
               <td class="small muted">{formatDate(c.createdAt)}</td>
               <td class="actions">
-                {c.status !== 'approved' && <button onClick={() => review(c, 'approved')}>Approve</button>}
-                {c.status !== 'rejected' && (
-                  <button class="secondary" onClick={() => review(c, 'rejected')}>Reject</button>
+                {/* Reviews are final, so only pending completions can be reviewed. */}
+                {c.status === 'pending' && (
+                  <>
+                    <button onClick={() => review(c, 'approved')}>Approve</button>
+                    <button class="secondary" onClick={() => review(c, 'rejected')}>Reject</button>
+                  </>
                 )}
               </td>
             </tr>

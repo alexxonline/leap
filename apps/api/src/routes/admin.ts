@@ -4,12 +4,14 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import {
+  CASHOUT_STATUSES,
   COMPLETION_STATUSES,
   IMAGE_PURGE_STATUSES,
   PERIODS,
   periodRange,
   PROOF_TYPES,
   ROLES,
+  type AdminCashout,
   type CompletionStatus,
   type ImagePurgeFilter,
   type ShrinkResult,
@@ -18,8 +20,9 @@ import {
 } from '@leap/shared';
 import { currentUser, requireAdmin } from '../auth/session';
 import type { Db } from '../db';
-import { completions, missions, missionTemplates, users } from '../db/schema';
+import { cashouts, completions, missions, missionTemplates, pointEntries, users } from '../db/schema';
 import { listMissions } from '../lib/missions';
+import { creditApprovedCompletion, getSettings, saveSettings } from '../lib/points';
 import { imageResponse, imageSize, listedProof, shrinkImageProof } from '../lib/proof';
 import type { AppEnv } from '../types';
 
@@ -39,7 +42,17 @@ const templateInput = z.object({
   targetCount: z.number().int().min(1).max(1000),
   period: z.enum(PERIODS),
   proofType: z.enum(PROOF_TYPES).nullable(),
+  points: z.number().int().min(0).max(1_000_000),
+  bonusPoints: z.number().int().min(0).max(1_000_000),
 });
+
+const settingsInput = z.object({
+  pointsPerUnit: z.number().int().min(1).max(1_000_000),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a 3-letter currency code, e.g. EUR'),
+  minCashoutPoints: z.number().int().min(1).max(100_000_000),
+});
+
+const reviewInput = zValidator('json', z.object({ status: z.enum(['approved', 'rejected']) }));
 
 /** Throws if approving this completion would exceed the target of the period it was logged in. */
 async function assertBelowTarget(db: Db, completionId: number) {
@@ -258,21 +271,79 @@ export const admin = new Hono<AppEnv>()
   .post(
     '/completions/:id/review',
     idParam,
-    zValidator('json', z.object({ status: z.enum(['approved', 'rejected']) })),
+    reviewInput,
     async (c) => {
       const { id } = c.req.valid('param');
       const { status } = c.req.valid('json');
       if (status === 'approved') await assertBelowTarget(c.var.db, id);
+      // Reviews are final: the `pending` condition makes sure points are credited at most once,
+      // even if two admins review the same completion at the same time.
       // Image proofs are shrunk afterwards by a separate request (see `/completions/:id/proof/shrink`).
       const [row] = await c.var.db
         .update(completions)
         .set({ status, reviewedAt: Date.now(), reviewedBy: currentUser(c).id })
-        .where(eq(completions.id, id))
+        .where(and(eq(completions.id, id), eq(completions.status, 'pending')))
         .returning({ id: completions.id, status: completions.status, reviewedAt: completions.reviewedAt });
-      if (!row) throw new HTTPException(404, { message: 'Completion not found' });
+      if (!row) {
+        const [exists] = await c.var.db.select({ id: completions.id }).from(completions).where(eq(completions.id, id));
+        if (!exists) throw new HTTPException(404, { message: 'Completion not found' });
+        throw new HTTPException(409, { message: 'This completion has already been reviewed' });
+      }
+      if (status === 'approved') await creditApprovedCompletion(c.var.db, id);
       return c.json(row);
     },
   )
+
+  // ---- Points ----
+  .get('/settings', async (c) => c.json(await getSettings(c.var.db)))
+  .put('/settings', zValidator('json', settingsInput), async (c) => {
+    return c.json(await saveSettings(c.var.db, c.req.valid('json')));
+  })
+  .get('/cashouts', zValidator('query', z.object({ status: z.enum(CASHOUT_STATUSES).default('pending') })), async (c) => {
+    const rows = await c.var.db
+      .select({
+        id: cashouts.id,
+        points: cashouts.points,
+        pointsPerUnit: cashouts.pointsPerUnit,
+        currency: cashouts.currency,
+        amountCents: cashouts.amountCents,
+        status: cashouts.status,
+        createdAt: cashouts.createdAt,
+        reviewedAt: cashouts.reviewedAt,
+        userId: users.id,
+        userName: users.name,
+        userEmail: users.email,
+      })
+      .from(cashouts)
+      .innerJoin(users, eq(users.id, cashouts.userId))
+      .where(eq(cashouts.status, c.req.valid('query').status))
+      .orderBy(desc(cashouts.createdAt))
+      .limit(200);
+    return c.json<AdminCashout[]>(rows);
+  })
+  /** Approve after paying the user outside the app: this deducts the points. Rejecting releases them. */
+  .post('/cashouts/:id/review', idParam, reviewInput, async (c) => {
+    const { id } = c.req.valid('param');
+    const { status } = c.req.valid('json');
+    const now = Date.now();
+    const [row] = await c.var.db
+      .update(cashouts)
+      .set({ status, reviewedAt: now, reviewedBy: currentUser(c).id })
+      .where(and(eq(cashouts.id, id), eq(cashouts.status, 'pending')))
+      .returning();
+    if (!row) {
+      const [exists] = await c.var.db.select({ id: cashouts.id }).from(cashouts).where(eq(cashouts.id, id));
+      if (!exists) throw new HTTPException(404, { message: 'Cash-out not found' });
+      throw new HTTPException(409, { message: 'This cash-out has already been reviewed' });
+    }
+    if (status === 'approved') {
+      await c.var.db
+        .insert(pointEntries)
+        .values({ userId: row.userId, kind: 'cashout', amount: -row.points, cashoutId: row.id, createdAt: now })
+        .onConflictDoNothing();
+    }
+    return c.json({ id: row.id, status: row.status, reviewedAt: row.reviewedAt });
+  })
 
   // ---- Storage ----
   .get('/storage', async (c) => {

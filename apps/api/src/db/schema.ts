@@ -1,5 +1,6 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { COMPLETION_STATUSES, PERIODS, PROOF_TYPES, ROLES } from '@leap/shared';
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { CASHOUT_STATUSES, COMPLETION_STATUSES, PERIODS, POINT_ENTRY_KINDS, PROOF_TYPES, ROLES } from '@leap/shared';
 
 // All timestamps are stored as integer milliseconds since epoch (UTC).
 
@@ -31,6 +32,10 @@ export const missionTemplates = sqliteTable('mission_templates', {
   period: text('period', { enum: PERIODS }).notNull().default('once'),
   /** Proof required to log a completion; null means none. */
   proofType: text('proof_type', { enum: PROOF_TYPES }),
+  /** Points credited for each approved completion. */
+  points: integer('points').notNull().default(0),
+  /** Extra points credited once per period when the target is reached. */
+  bonusPoints: integer('bonus_points').notNull().default(0),
   createdBy: integer('created_by').references(() => users.id),
   createdAt: integer('created_at').notNull(),
   archivedAt: integer('archived_at'),
@@ -74,3 +79,70 @@ export const completions = sqliteTable(
   },
   (t) => [index('completions_mission_idx').on(t.missionId, t.createdAt), index('completions_status_idx').on(t.status)],
 );
+
+/** A request to turn points into money, reviewed by an admin. */
+export const cashouts = sqliteTable(
+  'cashouts',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    points: integer('points').notNull(),
+    /** Rate and currency saved at request time, so later settings changes don't affect it. */
+    pointsPerUnit: integer('points_per_unit').notNull(),
+    currency: text('currency').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    status: text('status', { enum: CASHOUT_STATUSES }).notNull().default('pending'),
+    createdAt: integer('created_at').notNull(),
+    reviewedAt: integer('reviewed_at'),
+    reviewedBy: integer('reviewed_by').references(() => users.id),
+  },
+  (t) => [
+    index('cashouts_status_idx').on(t.status, t.createdAt),
+    // At most one pending request per user, enforced by the database.
+    uniqueIndex('cashouts_one_pending_idx').on(t.userId).where(sql`status = 'pending'`),
+  ],
+);
+
+/**
+ * Points ledger: a user's balance is the sum of `amount`. Entries are written
+ * when points are earned or cashed out, so later template changes don't alter them.
+ * The unique indexes make crediting idempotent (NULLs never collide in SQLite).
+ */
+export const pointEntries = sqliteTable(
+  'point_entries',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: POINT_ENTRY_KINDS }).notNull(),
+    /** Positive when earned, negative for cash-outs. */
+    amount: integer('amount').notNull(),
+    /** Set on `completion` entries. */
+    completionId: integer('completion_id').references(() => completions.id, { onDelete: 'set null' }),
+    /** Set on `completion` and `bonus` entries. */
+    missionId: integer('mission_id').references(() => missions.id, { onDelete: 'set null' }),
+    /** Set on `bonus` entries only: start of the period the bonus was earned for (0 for `once`). */
+    periodStart: integer('period_start'),
+    /** Set on `cashout` entries. */
+    cashoutId: integer('cashout_id').references(() => cashouts.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('point_entries_user_idx').on(t.userId, t.createdAt),
+    uniqueIndex('point_entries_completion_idx').on(t.completionId),
+    uniqueIndex('point_entries_bonus_idx').on(t.missionId, t.periodStart),
+    uniqueIndex('point_entries_cashout_idx').on(t.cashoutId),
+  ],
+);
+
+/** Global settings: a single row with id 1. */
+export const settings = sqliteTable('settings', {
+  id: integer('id').primaryKey(),
+  pointsPerUnit: integer('points_per_unit').notNull(),
+  currency: text('currency').notNull(),
+  minCashoutPoints: integer('min_cashout_points').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});

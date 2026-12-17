@@ -1,5 +1,8 @@
 import type {
+  AdminCashout,
   AdminCompletion,
+  Cashout,
+  CashoutStatus,
   AdminMission,
   Completion,
   CompletionStatus,
@@ -7,6 +10,9 @@ import type {
   Mission,
   MissionTemplate,
   Period,
+  PointEntry,
+  PointsBalance,
+  PointsSettings,
   ProofType,
   Role,
   ShrinkResult,
@@ -47,10 +53,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const get = <T>(path: string) => request<T>('GET', path);
 const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {});
+const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body);
 const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body);
 const del = (path: string) => request<void>('DELETE', path);
 
-export type TemplateInput = { description: string; targetCount: number; period: Period; proofType: ProofType | null };
+export type TemplateInput = {
+  description: string;
+  targetCount: number;
+  period: Period;
+  proofType: ProofType | null;
+  points: number;
+  bonusPoints: number;
+};
 export type UserInput = { email: string; name: string; role: Role };
 
 export const api = {
@@ -68,6 +82,10 @@ export const api = {
       post<Completion>(`/me/missions/${missionId}/completions`, input),
     proofImageUrl: (completionId: number) => `/api/me/completions/${completionId}/proof`,
     withdraw: (completionId: number) => del(`/me/completions/${completionId}`),
+    points: () => get<PointsBalance>('/me/points'),
+    pointsHistory: () => get<PointEntry[]>('/me/points/history'),
+    cashouts: () => get<Cashout[]>('/me/cashouts'),
+    requestCashout: (points: number) => post<Cashout>('/me/cashouts', { points }),
   },
   admin: {
     users: () => get<User[]>('/admin/users'),
@@ -85,6 +103,10 @@ export const api = {
     review: (id: number, status: 'approved' | 'rejected') => post(`/admin/completions/${id}/review`, { status }),
     shrinkProof: (completionId: number) => post<ShrinkResult>(`/admin/completions/${completionId}/proof/shrink`),
     deleteProof: (completionId: number) => del(`/admin/completions/${completionId}/proof`),
+    settings: () => get<PointsSettings>('/admin/settings'),
+    saveSettings: (input: PointsSettings) => put<PointsSettings>('/admin/settings', input),
+    cashouts: (status: CashoutStatus = 'pending') => get<AdminCashout[]>(`/admin/cashouts?status=${status}`),
+    reviewCashout: (id: number, status: 'approved' | 'rejected') => post(`/admin/cashouts/${id}/review`, { status }),
     storage: () => get<StorageStats>('/admin/storage'),
     purgePreview: (f: ImagePurgeFilter) =>
       get<StorageTotal>(`/admin/storage/purge?status=${f.status}&olderThanDays=${f.olderThanDays}`),

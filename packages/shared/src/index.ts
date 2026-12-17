@@ -37,6 +37,10 @@ export interface MissionTemplate {
   targetCount: number;
   period: Period;
   proofType: ProofType | null;
+  /** Points credited for each approved completion. */
+  points: number;
+  /** Extra points credited once per period when the target is reached. */
+  bonusPoints: number;
   createdAt: number;
   archivedAt: number | null;
 }
@@ -62,6 +66,8 @@ export interface Mission {
   targetCount: number;
   period: Period;
   proofType: ProofType | null;
+  points: number;
+  bonusPoints: number;
   progress: Progress;
 }
 
@@ -128,6 +134,72 @@ export interface StorageStats {
 export type ShrinkResult =
   | { result: 'shrunk'; bytesBefore: number; bytesAfter: number }
   | { result: 'unchanged' | 'failed'; bytesBefore: number };
+
+// ---- Points ----
+
+export const POINT_ENTRY_KINDS = ['completion', 'bonus', 'cashout'] as const;
+export type PointEntryKind = (typeof POINT_ENTRY_KINDS)[number];
+
+export const CASHOUT_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type CashoutStatus = (typeof CASHOUT_STATUSES)[number];
+
+/** Global settings for converting points to money, editable by admins. */
+export interface PointsSettings {
+  /** How many points make one unit of `currency` (e.g. 100 points = 1 EUR). */
+  pointsPerUnit: number;
+  /** ISO 4217 code, e.g. "EUR". */
+  currency: string;
+  /** Smallest number of points a user can cash out in one request. */
+  minCashoutPoints: number;
+}
+
+export const DEFAULT_POINTS_SETTINGS: PointsSettings = { pointsPerUnit: 100, currency: 'EUR', minCashoutPoints: 1000 };
+
+/** Money value of `points` in cents (rounded down). */
+export function pointsToCents(points: number, pointsPerUnit: number): number {
+  return Math.floor((points * 100) / pointsPerUnit);
+}
+
+/** One line of a user's points ledger. `amount` is negative for cash-outs. */
+export interface PointEntry {
+  id: number;
+  kind: PointEntryKind;
+  amount: number;
+  createdAt: number;
+  /** Mission description, for completion and bonus entries. */
+  description: string | null;
+  /** Start of the period a bonus was earned for (0 for `once` missions). */
+  periodStart: number | null;
+  cashoutId: number | null;
+}
+
+export interface PointsBalance {
+  /** Sum of the ledger: everything earned minus approved cash-outs. */
+  balance: number;
+  /** Points held by a pending cash-out request. */
+  held: number;
+  /** What the user can request now: `balance - held`. */
+  available: number;
+  settings: PointsSettings;
+}
+
+export interface Cashout {
+  id: number;
+  points: number;
+  /** Rate and currency saved when the request was made. */
+  pointsPerUnit: number;
+  currency: string;
+  amountCents: number;
+  status: CashoutStatus;
+  createdAt: number;
+  reviewedAt: number | null;
+}
+
+export interface AdminCashout extends Cashout {
+  userId: number;
+  userName: string;
+  userEmail: string;
+}
 
 export const PERIOD_LABELS: Record<Period, string> = {
   once: 'in total',

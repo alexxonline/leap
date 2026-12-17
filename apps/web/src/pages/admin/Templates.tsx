@@ -1,10 +1,10 @@
-import { PERIODS, PROOF_LABELS, PROOF_TYPES, type MissionTemplate, type ProofType } from '@leap/shared';
+import { PERIOD_LABELS, PERIODS, PROOF_LABELS, PROOF_TYPES, type MissionTemplate, type ProofType } from '@leap/shared';
 import { useState } from 'preact/hooks';
 import { api, type TemplateInput } from '../../lib/api';
-import { formatGoal } from '../../lib/format';
+import { formatGoal, formatReward } from '../../lib/format';
 import { useData } from '../../lib/hooks';
 
-const empty: TemplateInput = { description: '', targetCount: 1, period: 'once', proofType: null };
+const empty: TemplateInput = { description: '', targetCount: 1, period: 'once', proofType: null, points: 0, bonusPoints: 0 };
 
 export function Templates() {
   const { data, error, reload } = useData(api.admin.templates);
@@ -34,6 +34,7 @@ export function Templates() {
               <td class="muted small">
                 {formatGoal(t.targetCount, t.period)}
                 {t.proofType && <div>Proof: {PROOF_LABELS[t.proofType].toLowerCase()}</div>}
+                {(t.points > 0 || t.bonusPoints > 0) && <div>{formatReward(t.points, t.bonusPoints)}</div>}
               </td>
               <td class="actions">
                 <button class="secondary" onClick={() => setEditing(t)}>Edit</button>
@@ -67,6 +68,8 @@ function TemplateForm(props: {
     targetCount: props.initial.targetCount,
     period: props.initial.period,
     proofType: props.initial.proofType,
+    points: props.initial.points,
+    bonusPoints: props.initial.bonusPoints,
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -126,9 +129,36 @@ function TemplateForm(props: {
           </select>
         </label>
       </div>
+      <div class="row">
+        <label>
+          Points per completion
+          <input
+            type="number"
+            min={0}
+            max={1_000_000}
+            required
+            value={form.points}
+            onInput={(e) => setForm({ ...form, points: Number(e.currentTarget.value) })}
+          />
+        </label>
+        <label>
+          Bonus for reaching the target
+          <input
+            type="number"
+            min={0}
+            max={1_000_000}
+            required
+            value={form.bonusPoints}
+            onInput={(e) => setForm({ ...form, bonusPoints: Number(e.currentTarget.value) })}
+          />
+        </label>
+      </div>
       <p class="muted small">Goal: {formatGoal(form.targetCount || 1, form.period)}
         {form.proofType && ` · users must attach ${form.proofType === 'image' ? 'an image' : form.proofType === 'link' ? 'a link' : 'a text'} as proof`}
+        {(form.points > 0 || form.bonusPoints > 0) && ` · ${formatReward(form.points, form.bonusPoints)}`}
+        {form.bonusPoints > 0 && ` (bonus paid once ${PERIOD_LABELS[form.period]})`}
       </p>
+      <p class="muted small">Changing points only affects future approvals; points already earned stay the same.</p>
       {error && <p class="error">{error}</p>}
       <div class="row">
         <button>Save</button>

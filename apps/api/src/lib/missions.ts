@@ -45,6 +45,8 @@ export async function listMissions(db: Db, filter: MissionFilter = {}): Promise<
       targetCount: missionTemplates.targetCount,
       period: missionTemplates.period,
       proofType: missionTemplates.proofType,
+      points: missionTemplates.points,
+      bonusPoints: missionTemplates.bonusPoints,
       userName: users.name,
       userEmail: users.email,
       approved: sql<number>`coalesce(sum(case when ${completions.status} = 'approved' and ${current} then 1 else 0 end), 0)`.mapWith(Number),

@@ -5,7 +5,7 @@ import { ProofInput, ProofView } from '../components/ProofInput';
 import { Rings } from '../components/Rings';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { formatDate, formatEndsIn, formatGoal } from '../lib/format';
+import { formatDate, formatEndsIn, formatGoal, formatReward } from '../lib/format';
 import { useData } from '../lib/hooks';
 
 const PERIOD_ICONS: Record<Period, string> = { once: '🎯', daily: '☀️', weekly: '📅', monthly: '🗓️' };
@@ -122,6 +122,9 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
             {formatGoal(mission.targetCount, mission.period)}
             {endsIn && ` · ${endsIn}`}
           </small>
+          {(mission.points > 0 || mission.bonusPoints > 0) && (
+            <small class="reward">⭐ {formatReward(mission.points, mission.bonusPoints)}</small>
+          )}
         </div>
         <span class="pill">{PERIOD_NAMES[mission.period]}</span>
       </div>

@@ -22,9 +22,9 @@ const [admin, ana, bruno] = await db
 const [reading, gym, course] = await db
   .insert(missionTemplates)
   .values([
-    { description: 'Read for 30 minutes', targetCount: 17, period: 'monthly', createdBy: admin!.id, createdAt: now },
-    { description: 'Go to the gym', targetCount: 3, period: 'weekly', proofType: 'image', createdBy: admin!.id, createdAt: now },
-    { description: 'Finish the onboarding course', targetCount: 1, period: 'once', proofType: 'link', createdBy: admin!.id, createdAt: now },
+    { description: 'Read for 30 minutes', targetCount: 17, period: 'monthly', points: 10, bonusPoints: 100, createdBy: admin!.id, createdAt: now },
+    { description: 'Go to the gym', targetCount: 3, period: 'weekly', proofType: 'image', points: 20, bonusPoints: 50, createdBy: admin!.id, createdAt: now },
+    { description: 'Finish the onboarding course', targetCount: 1, period: 'once', proofType: 'link', points: 200, createdBy: admin!.id, createdAt: now },
   ])
   .returning();
 

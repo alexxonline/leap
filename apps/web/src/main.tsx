@@ -5,8 +5,11 @@ import { Layout } from './components/Layout';
 import { AuthProvider, useAuth } from './lib/auth';
 import { Login } from './pages/Login';
 import { MyMissions } from './pages/MyMissions';
+import { Points } from './pages/Points';
+import { Cashouts } from './pages/admin/Cashouts';
 import { Missions } from './pages/admin/Missions';
 import { Review } from './pages/admin/Review';
+import { Settings } from './pages/admin/Settings';
 import { Storage } from './pages/admin/Storage';
 import { Templates } from './pages/admin/Templates';
 import { Users } from './pages/admin/Users';
@@ -34,11 +37,14 @@ const page = (component: ComponentType, admin = false) => () => <Guard page={com
 
 // Created once at module level so routes don't remount on every render.
 const Home = page(MyMissions);
+const MyPoints = page(Points);
 const AdminReview = page(Review, true);
 const AdminMissions = page(Missions, true);
 const AdminTemplates = page(Templates, true);
 const AdminUsers = page(Users, true);
 const AdminStorage = page(Storage, true);
+const AdminCashouts = page(Cashouts, true);
+const AdminSettings = page(Settings, true);
 
 function App() {
   const { ready } = useAuth();
@@ -47,11 +53,14 @@ function App() {
     <Router>
       <Route path="/login" component={Login} />
       <Route path="/" component={Home} />
+      <Route path="/points" component={MyPoints} />
       <Route path="/admin/review" component={AdminReview} />
       <Route path="/admin/missions" component={AdminMissions} />
       <Route path="/admin/templates" component={AdminTemplates} />
       <Route path="/admin/users" component={AdminUsers} />
       <Route path="/admin/storage" component={AdminStorage} />
+      <Route path="/admin/cashouts" component={AdminCashouts} />
+      <Route path="/admin/settings" component={AdminSettings} />
       <Route default component={Home} />
     </Router>
   );

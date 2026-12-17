@@ -26,3 +26,16 @@ export const formatBytes = (bytes: number) => {
   }
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
 };
+
+/** "1,250 pts" */
+export const formatPoints = (points: number) => `${points.toLocaleString()} pt${Math.abs(points) === 1 ? '' : 's'}`;
+
+/** "+10 pts each · +50 bonus" */
+export const formatReward = (points: number, bonusPoints: number) =>
+  [points > 0 && `+${formatPoints(points)} each`, bonusPoints > 0 && `+${formatPoints(bonusPoints)} bonus`]
+    .filter(Boolean)
+    .join(' · ');
+
+/** "€12.50" for 1250 cents in EUR. */
+export const formatMoney = (cents: number, currency: string) =>
+  (cents / 100).toLocaleString(undefined, { style: 'currency', currency });

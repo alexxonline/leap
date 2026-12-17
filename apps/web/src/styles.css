@@ -31,6 +31,11 @@ a { color: inherit; }
 .topbar nav a { text-decoration: none; padding: 0.35rem 0.7rem; border-radius: 6px; color: var(--muted); }
 .topbar nav a.active, .topbar nav a:hover { background: var(--bg); color: var(--text); }
 .who { display: flex; align-items: center; gap: 0.75rem; }
+.points-badge {
+  text-decoration: none; font-weight: 600; font-variant-numeric: tabular-nums;
+  padding: 0.2rem 0.6rem; border-radius: 999px; background: #fbefc8;
+}
+.points-badge:hover { background: #f6e3a6; }
 
 .card {
   background: var(--card); border: 1px solid var(--border); border-radius: 12px;
@@ -46,6 +51,7 @@ a { color: inherit; }
 .mission-top { display: flex; gap: 0.75rem; align-items: center; }
 .mission-icon { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; font-size: 1.2rem; }
 .mission-title { flex: 1; min-width: 0; }
+.reward { display: block; color: var(--accent-dark); font-weight: 600; }
 .mission-desc { font-weight: 600; font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
 .pill { font-size: 0.75rem; font-weight: 600; color: var(--accent-dark); background: #e7f5ec; padding: 0.15rem 0.55rem; border-radius: 999px; white-space: nowrap; }
 .waiting { color: #a37c12; margin: 0; }
