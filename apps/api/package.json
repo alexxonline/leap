@@ -10,7 +10,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "db:reset": "rm -f leap.db leap.db-wal leap.db-shm && tsx src/db/migrate.ts && tsx src/db/seed.ts"
+    "db:reset": "rm -f leap.db leap.db-wal leap.db-shm && tsx src/db/migrate.ts && tsx src/db/seed.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@cf-wasm/photon": "^0.4.2",
@@ -27,6 +29,7 @@
     "@types/node": "^26.6.11",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
