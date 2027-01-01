@@ -6,6 +6,6 @@ export default defineConfig({
   server: {
     port: 5173,
     // Same-origin API calls in dev so the session cookie just works.
-    proxy: { '/api': 'http://localhost:8787' },
+    proxy: { '/api': process.env.API_URL ?? 'http://localhost:8787' },
   },
 });

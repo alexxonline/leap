@@ -9,8 +9,10 @@ import { Toaster } from './Toast';
 const adminLinks = [
   ['/admin/review', 'Review'],
   ['/admin/cashouts', 'Cash-outs'],
+  ['/admin/redemptions', 'Prizes'],
   ['/admin/missions', 'Missions'],
   ['/admin/templates', 'Templates'],
+  ['/admin/badges', 'Badges'],
   ['/admin/users', 'Users'],
   ['/admin/storage', 'Storage'],
   ['/admin/settings', 'Settings'],
@@ -34,6 +36,7 @@ export function Layout({ children }: { children: ComponentChildren }) {
         <nav>
           {link('/', 'My missions')}
           {link('/points', 'My points')}
+          {link('/badges', 'My badges')}
           {user?.role === 'admin' && adminLinks.map(([href, label]) => link(href, label))}
         </nav>
         <div class="who">

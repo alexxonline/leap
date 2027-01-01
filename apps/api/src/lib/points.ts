@@ -2,6 +2,7 @@ import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { DEFAULT_POINTS_SETTINGS, periodRange, type PointsBalance, type PointsSettings } from '@leap/shared';
 import type { Db } from '../db';
 import { cashouts, completions, missions, missionTemplates, pointEntries, settings } from '../db/schema';
+import { awardBadge } from './badges';
 
 const SETTINGS_ID = 1;
 
@@ -45,12 +46,12 @@ export async function getBalance(db: Db, userId: number): Promise<PointsBalance>
 
 /**
  * Credits the points for a just-approved completion, plus the template's bonus
- * if this approval brought the mission to its target for the period the
+ * and badge if this approval brought the mission to its target for the period the
  * completion was logged in. Values are read from the template now and stored in
  * the ledger, so later template edits don't change them.
  *
- * Safe to call more than once: the unique indexes on `point_entries` turn
- * repeat credits into no-ops.
+ * Safe to call more than once: the unique indexes on `point_entries` and
+ * `badge_awards` turn repeat credits into no-ops.
  */
 export async function creditApprovedCompletion(db: Db, completionId: number, now = Date.now()) {
   const [row] = await db
@@ -62,6 +63,7 @@ export async function creditApprovedCompletion(db: Db, completionId: number, now
       target: missionTemplates.targetCount,
       points: missionTemplates.points,
       bonusPoints: missionTemplates.bonusPoints,
+      badgeId: missionTemplates.badgeId,
     })
     .from(completions)
     .innerJoin(missions, eq(missions.id, completions.missionId))
@@ -83,32 +85,37 @@ export async function creditApprovedCompletion(db: Db, completionId: number, now
       .onConflictDoNothing();
   }
 
+  if (row.bonusPoints === 0 && row.badgeId === null) return;
+  const range = periodRange(row.period, row.createdAt);
+  // `once` missions have a single all-time period; 0 keeps the unique indexes effective (NULLs never collide).
+  const periodStart = range?.start ?? 0;
+  const [approved] = await db
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(completions)
+    .where(
+      and(
+        eq(completions.missionId, row.missionId),
+        eq(completions.status, 'approved'),
+        range ? gte(completions.createdAt, range.start) : undefined,
+        range ? lt(completions.createdAt, range.end) : undefined,
+      ),
+    );
+  if ((approved?.count ?? 0) < row.target) return;
+
   if (row.bonusPoints > 0) {
-    const range = periodRange(row.period, row.createdAt);
-    const [approved] = await db
-      .select({ count: sql<number>`count(*)`.mapWith(Number) })
-      .from(completions)
-      .where(
-        and(
-          eq(completions.missionId, row.missionId),
-          eq(completions.status, 'approved'),
-          range ? gte(completions.createdAt, range.start) : undefined,
-          range ? lt(completions.createdAt, range.end) : undefined,
-        ),
-      );
-    if ((approved?.count ?? 0) >= row.target) {
-      await db
-        .insert(pointEntries)
-        .values({
-          userId: row.userId,
-          kind: 'bonus',
-          amount: row.bonusPoints,
-          missionId: row.missionId,
-          // `once` missions have a single all-time period; 0 keeps the unique index effective (NULLs never collide).
-          periodStart: range?.start ?? 0,
-          createdAt: now,
-        })
-        .onConflictDoNothing();
-    }
+    await db
+      .insert(pointEntries)
+      .values({
+        userId: row.userId,
+        kind: 'bonus',
+        amount: row.bonusPoints,
+        missionId: row.missionId,
+        periodStart,
+        createdAt: now,
+      })
+      .onConflictDoNothing();
+  }
+  if (row.badgeId !== null) {
+    await awardBadge(db, { badgeId: row.badgeId, userId: row.userId, missionId: row.missionId, periodStart }, now);
   }
 }

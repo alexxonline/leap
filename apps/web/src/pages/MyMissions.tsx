@@ -1,11 +1,12 @@
-import type { Mission, Period } from '@leap/shared';
+import type { HeldBadge, Mission, Period } from '@leap/shared';
 import { useState } from 'preact/hooks';
+import { Medal } from '../components/Medal';
 import { ProgressBar } from '../components/ProgressBar';
 import { ProofInput, ProofView } from '../components/ProofInput';
 import { Rings } from '../components/Rings';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { formatDate, formatEndsIn, formatGoal, formatReward } from '../lib/format';
+import { formatDate, formatEndsIn, formatGoal, formatPoints, formatReward } from '../lib/format';
 import { useData } from '../lib/hooks';
 
 const PERIOD_ICONS: Record<Period, string> = { once: '🎯', daily: '☀️', weekly: '📅', monthly: '🗓️' };
@@ -128,6 +129,8 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
         </div>
         <span class="pill">{PERIOD_NAMES[mission.period]}</span>
       </div>
+      {/* A finished one-off mission can't earn its badge again. */}
+      {mission.badge && !(progress.complete && mission.period === 'once') && <BadgeReward badge={mission.badge} />}
       <ProgressBar progress={progress} />
       {progress.complete ? (
         <p class="success">✓ Complete{mission.period !== 'once' && ' for this period'}</p>
@@ -167,6 +170,23 @@ function MissionCard({ mission, onChange }: { mission: Mission; onChange: () => 
       </button>
       {showHistory && <History mission={mission} onChange={onChange} />}
     </article>
+  );
+}
+
+function BadgeReward({ badge }: { badge: HeldBadge }) {
+  const atLimit = badge.held >= badge.maxHeld;
+  return (
+    <div class="with-medal badge-reward">
+      <Medal emoji={badge.emoji} color={badge.color} size="small" />
+      <small>
+        <strong>{badge.name}</strong> badge
+        <div class={atLimit ? 'waiting' : 'muted'}>
+          {atLimit
+            ? `You hold ${badge.held} of ${badge.maxHeld}, so the next one becomes ${formatPoints(badge.points)}`
+            : `Prize: ${badge.prize}`}
+        </div>
+      </small>
+    </div>
   );
 }
 

@@ -32,11 +32,16 @@ Open http://localhost:5173 and pick a user in the **login simulator**. The seed 
 - **sessions**: cookie sessions, shared by every login provider.
 - **point_entries**: the points ledger; a user's balance is the sum of `amount`.
 - **cashouts**: requests to turn points into money, reviewed by an admin.
+- **badges**: a name, emoji and color, a prize, `maxHeld` (how many unredeemed copies each user can hold) and `points` (given instead when a user is at that limit). A template can award one badge.
+- **badge_awards**: one row each time a user earns a badge, or gets points instead (`convertedPoints`).
+- **redemptions**: requests to swap an earned badge for its prize, reviewed by an admin.
 - **settings**: one row (id 1) with the conversion rate (`pointsPerUnit`), `currency` and `minCashoutPoints`. Defaults apply until an admin saves the **Settings** page.
 
 **Points:** templates have `points` (per approved completion) and `bonusPoints` (once per mission per period, when an approval brings the period to its target, even if that approval comes after the period ended; once in total for `once` missions). Points are written to the ledger at approval time, so editing a template doesn't change past earnings. Reviews are final: only pending completions can be reviewed. Unique indexes on `point_entries` make each credit idempotent.
 
 **Cash-outs:** a user requests N points (at least the minimum, at most their available balance), and the current rate and currency are saved on the request. A partial unique index allows one pending request per user. Pending requests hold their points (`available = balance - held`). The admin pays outside the app, then marks the request paid, which writes a negative ledger entry, or rejects it, which releases the points.
+
+**Badges:** a badge is earned under the same rule as bonus points: once per mission per period, when an approval brings the period to its target. Every mission awarding the same badge counts toward its limit. The limit is checked at approval time, inside the insert, so simultaneous approvals can't exceed it. The prize is saved on the award, so editing a badge doesn't change copies already earned, and lowering `maxHeld` never removes any. To redeem, a user requests the prize for one copy. The copy still counts toward the limit until an admin marks the prize delivered; if the request is rejected, the user keeps the badge and can ask again. Archiving a badge removes it from its templates, but earned copies stay redeemable.
 
 **Progress:** a mission is complete for the current period when the number of *approved* completions logged in that period reaches `targetCount`. A completion belongs to the period it was **logged** in, not the period it was approved in. Periods use UTC, and weeks start on Monday (`packages/shared/src/index.ts`). Users can't log more than the target (approved + pending) in a period.
 
@@ -47,6 +52,8 @@ Open http://localhost:5173 and pick a user in the **login simulator**. The seed 
 | `npm run dev` | API + web with hot reload |
 | `npm run typecheck` | `tsc` in every workspace |
 | `npm run build` | Build the web app |
+| `npm test` | API tests, against an in-memory database |
+| `npm run test:e2e` | Browser tests, with their own ports and database. Run `npx playwright install chromium` once first |
 | `npm run db:generate` | Generate a SQL migration after editing `apps/api/src/db/schema.ts` |
 | `npm run db:migrate` / `db:seed` / `db:reset` | Apply migrations, seed demo data, or wipe and recreate |
 

@@ -131,7 +131,12 @@ function CashoutTable({ rows }: { rows: Cashout[] }) {
   );
 }
 
-const KIND_LABELS: Record<PointEntry['kind'], string> = { completion: 'Completed', bonus: 'Target bonus', cashout: 'Cashed out' };
+const KIND_LABELS: Record<PointEntry['kind'], string> = {
+  completion: 'Completed',
+  bonus: 'Target bonus',
+  cashout: 'Cashed out',
+  badge: 'Badge limit reached',
+};
 
 function HistoryTable({ rows }: { rows: PointEntry[] }) {
   return (
@@ -142,6 +147,7 @@ function HistoryTable({ rows }: { rows: PointEntry[] }) {
             <td class="small muted">{formatDate(e.createdAt)}</td>
             <td>
               {KIND_LABELS[e.kind]}
+              {e.badgeName && `: ${e.badgeName}`}
               {e.description && <div class="small muted">{e.description}</div>}
             </td>
             <td class={`num ${e.amount < 0 ? 'muted' : 'success'}`}>

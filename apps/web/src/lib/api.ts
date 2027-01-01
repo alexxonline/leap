@@ -1,6 +1,8 @@
 import type {
   AdminCashout,
   AdminCompletion,
+  AdminRedemption,
+  Badge,
   Cashout,
   CashoutStatus,
   AdminMission,
@@ -9,11 +11,14 @@ import type {
   ImagePurgeFilter,
   Mission,
   MissionTemplate,
+  MyBadge,
   Period,
   PointEntry,
   PointsBalance,
   PointsSettings,
   ProofType,
+  Redemption,
+  RedemptionStatus,
   Role,
   ShrinkResult,
   StorageStats,
@@ -64,7 +69,9 @@ export type TemplateInput = {
   proofType: ProofType | null;
   points: number;
   bonusPoints: number;
+  badgeId: number | null;
 };
+export type BadgeInput = Omit<Badge, 'id' | 'createdAt' | 'archivedAt'>;
 export type UserInput = { email: string; name: string; role: Role };
 
 export const api = {
@@ -86,6 +93,9 @@ export const api = {
     pointsHistory: () => get<PointEntry[]>('/me/points/history'),
     cashouts: () => get<Cashout[]>('/me/cashouts'),
     requestCashout: (points: number) => post<Cashout>('/me/cashouts', { points }),
+    badges: () => get<MyBadge[]>('/me/badges'),
+    redemptions: () => get<Redemption[]>('/me/redemptions'),
+    redeemBadge: (awardId: number) => post(`/me/awards/${awardId}/redeem`),
   },
   admin: {
     users: () => get<User[]>('/admin/users'),
@@ -107,6 +117,13 @@ export const api = {
     saveSettings: (input: PointsSettings) => put<PointsSettings>('/admin/settings', input),
     cashouts: (status: CashoutStatus = 'pending') => get<AdminCashout[]>(`/admin/cashouts?status=${status}`),
     reviewCashout: (id: number, status: 'approved' | 'rejected') => post(`/admin/cashouts/${id}/review`, { status }),
+    badges: () => get<Badge[]>('/admin/badges'),
+    createBadge: (input: BadgeInput) => post<Badge>('/admin/badges', input),
+    updateBadge: (id: number, input: Partial<BadgeInput>) => patch<Badge>(`/admin/badges/${id}`, input),
+    archiveBadge: (id: number) => del(`/admin/badges/${id}`),
+    redemptions: (status: RedemptionStatus = 'pending') => get<AdminRedemption[]>(`/admin/redemptions?status=${status}`),
+    reviewRedemption: (id: number, status: 'delivered' | 'rejected') =>
+      post(`/admin/redemptions/${id}/review`, { status }),
     storage: () => get<StorageStats>('/admin/storage'),
     purgePreview: (f: ImagePurgeFilter) =>
       get<StorageTotal>(`/admin/storage/purge?status=${f.status}&olderThanDays=${f.olderThanDays}`),
