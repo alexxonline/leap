@@ -6,3 +6,5 @@ dist
 *.db-shm
 .env
 .wrangler
+test-results
+playwright-report

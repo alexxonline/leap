@@ -52,6 +52,8 @@ Open http://localhost:5173 and pick a user in the **login simulator**. The seed 
 | `npm run dev` | API + web with hot reload |
 | `npm run typecheck` | `tsc` in every workspace |
 | `npm run build` | Build the web app |
+| `npm test` | API tests, against an in-memory database |
+| `npm run test:e2e` | Browser tests, with their own ports and database. Run `npx playwright install chromium` once first |
 | `npm run db:generate` | Generate a SQL migration after editing `apps/api/src/db/schema.ts` |
 | `npm run db:migrate` / `db:seed` / `db:reset` | Apply migrations, seed demo data, or wipe and recreate |
 

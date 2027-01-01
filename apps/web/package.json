@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@leap/shared": "*",
@@ -15,6 +16,7 @@
     "preact-iso": "^2.12.2"
   },
   "devDependencies": {
+    "@playwright/test": "~1.63.0",
     "@preact/preset-vite": "^2.10.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"

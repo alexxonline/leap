@@ -14,7 +14,8 @@
     "db:migrate": "npm run db:migrate -w @leap/api",
     "db:seed": "npm run db:seed -w @leap/api",
     "db:reset": "npm run db:reset -w @leap/api",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @leap/web --"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
