@@ -6,7 +6,7 @@ import type { Period, ProofType, Role } from '@leap/shared';
 import { createApp } from '../src/app';
 import type { AppConfig } from '../src/types';
 import { schema } from '../src/db';
-import { completions, missions, missionTemplates, users } from '../src/db/schema';
+import { badges, completions, missions, missionTemplates, users } from '../src/db/schema';
 import { saveSettings } from '../src/lib/points';
 
 const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url));
@@ -60,11 +60,19 @@ export function setup(config: Partial<AppConfig> = {}) {
   }
 
   async function makeTemplate(
-    input: Partial<{ targetCount: number; period: Period; proofType: ProofType | null; points: number; bonusPoints: number }> = {},
+    input: Partial<{ targetCount: number; period: Period; proofType: ProofType | null; points: number; bonusPoints: number; badgeId: number | null }> = {},
   ) {
     const [row] = await db
       .insert(missionTemplates)
       .values({ description: 'Test mission', targetCount: 1, period: 'once', points: 0, bonusPoints: 0, createdAt: Date.now(), ...input })
+      .returning();
+    return row!;
+  }
+
+  async function makeBadge(input: Partial<{ maxHeld: number; points: number; prize: string }> = {}) {
+    const [row] = await db
+      .insert(badges)
+      .values({ name: 'Bookworm', emoji: '📚', color: '#3a7bd5', prize: 'A book', maxHeld: 2, points: 100, createdAt: Date.now(), ...input })
       .returning();
     return row!;
   }
@@ -80,7 +88,7 @@ export function setup(config: Partial<AppConfig> = {}) {
     return row!;
   }
 
-  return { db, app, request, as, makeUser, makeTemplate, assign, makeCompletion, saveSettings: saveSettings.bind(null, db) };
+  return { db, app, request, as, makeUser, makeTemplate, makeBadge, assign, makeCompletion, saveSettings: saveSettings.bind(null, db) };
 }
 
 export type TestEnv = ReturnType<typeof setup>;

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import { CASHOUT_STATUSES, COMPLETION_STATUSES, PERIODS, POINT_ENTRY_KINDS, PROOF_TYPES, ROLES } from '@leap/shared';
+import { CASHOUT_STATUSES, COMPLETION_STATUSES, PERIODS, POINT_ENTRY_KINDS, PROOF_TYPES, REDEMPTION_STATUSES, ROLES } from '@leap/shared';
 
 // All timestamps are stored as integer milliseconds since epoch (UTC).
 
@@ -24,6 +24,23 @@ export const sessions = sqliteTable(
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
 
+/** A badge definition. Each copy a user earns is a row in `badge_awards`. */
+export const badges = sqliteTable('badges', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  emoji: text('emoji').notNull(),
+  /** Background color, as `#rrggbb`. */
+  color: text('color').notNull(),
+  prize: text('prize').notNull(),
+  /** How many unredeemed copies each user can hold. */
+  maxHeld: integer('max_held').notNull(),
+  /** Points credited instead of the badge when the user is at the limit. */
+  points: integer('points').notNull(),
+  createdBy: integer('created_by').references(() => users.id),
+  createdAt: integer('created_at').notNull(),
+  archivedAt: integer('archived_at'),
+});
+
 /** A reusable mission definition. New mission properties belong here. */
 export const missionTemplates = sqliteTable('mission_templates', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -36,6 +53,8 @@ export const missionTemplates = sqliteTable('mission_templates', {
   points: integer('points').notNull().default(0),
   /** Extra points credited once per period when the target is reached. */
   bonusPoints: integer('bonus_points').notNull().default(0),
+  /** Badge earned once per period when the target is reached; null means none. */
+  badgeId: integer('badge_id').references(() => badges.id),
   createdBy: integer('created_by').references(() => users.id),
   createdAt: integer('created_at').notNull(),
   archivedAt: integer('archived_at'),
@@ -106,6 +125,57 @@ export const cashouts = sqliteTable(
 );
 
 /**
+ * One row each time a user earns a badge, including when they were at the limit
+ * and got points instead. A copy is held while `convertedPoints` is null and it
+ * has no delivered redemption (see `heldCount()` in `lib/badges.ts`).
+ */
+export const badgeAwards = sqliteTable(
+  'badge_awards',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    badgeId: integer('badge_id')
+      .notNull()
+      .references(() => badges.id),
+    missionId: integer('mission_id').references(() => missions.id, { onDelete: 'set null' }),
+    /** Start of the period the badge was earned for (0 for `once`). */
+    periodStart: integer('period_start').notNull(),
+    /** Snapshot of the badge's prize when it was earned. */
+    prize: text('prize').notNull(),
+    /** Points given instead of the badge because the user was at the limit; null if they got the badge. */
+    convertedPoints: integer('converted_points'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    index('badge_awards_user_idx').on(t.userId, t.badgeId),
+    // At most one award per mission and period, which makes awarding idempotent.
+    uniqueIndex('badge_awards_period_idx').on(t.missionId, t.periodStart),
+  ],
+);
+
+/** A request to swap an earned badge for its prize, reviewed by an admin. */
+export const redemptions = sqliteTable(
+  'redemptions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    awardId: integer('award_id')
+      .notNull()
+      .references(() => badgeAwards.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: REDEMPTION_STATUSES }).notNull().default('pending'),
+    createdAt: integer('created_at').notNull(),
+    reviewedAt: integer('reviewed_at'),
+    reviewedBy: integer('reviewed_by').references(() => users.id),
+  },
+  (t) => [
+    index('redemptions_status_idx').on(t.status, t.createdAt),
+    // A copy can be requested again only after a rejection, enforced by the database.
+    uniqueIndex('redemptions_one_open_idx').on(t.awardId).where(sql`status <> 'rejected'`),
+  ],
+);
+
+/**
  * Points ledger: a user's balance is the sum of `amount`. Entries are written
  * when points are earned or cashed out, so later template changes don't alter them.
  * The unique indexes make crediting idempotent (NULLs never collide in SQLite).
@@ -122,12 +192,14 @@ export const pointEntries = sqliteTable(
     amount: integer('amount').notNull(),
     /** Set on `completion` entries. */
     completionId: integer('completion_id').references(() => completions.id, { onDelete: 'set null' }),
-    /** Set on `completion` and `bonus` entries. */
+    /** Set on `completion`, `bonus` and `badge` entries. */
     missionId: integer('mission_id').references(() => missions.id, { onDelete: 'set null' }),
     /** Set on `bonus` entries only: start of the period the bonus was earned for (0 for `once`). */
     periodStart: integer('period_start'),
     /** Set on `cashout` entries. */
     cashoutId: integer('cashout_id').references(() => cashouts.id, { onDelete: 'set null' }),
+    /** Set on `badge` entries: the award that was converted to points. */
+    badgeAwardId: integer('badge_award_id').references(() => badgeAwards.id, { onDelete: 'set null' }),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
@@ -135,6 +207,7 @@ export const pointEntries = sqliteTable(
     uniqueIndex('point_entries_completion_idx').on(t.completionId),
     uniqueIndex('point_entries_bonus_idx').on(t.missionId, t.periodStart),
     uniqueIndex('point_entries_cashout_idx').on(t.cashoutId),
+    uniqueIndex('point_entries_badge_award_idx').on(t.badgeAwardId),
   ],
 );
 

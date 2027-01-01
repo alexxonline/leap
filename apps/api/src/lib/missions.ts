@@ -1,7 +1,8 @@
 import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
-import { periodRange, type AdminMission } from '@leap/shared';
+import { periodRange, type AdminMission, type HeldBadge } from '@leap/shared';
 import type { Db } from '../db';
-import { completions, missions, missionTemplates, users } from '../db/schema';
+import { badges, completions, missions, missionTemplates, users } from '../db/schema';
+import { heldCount } from './badges';
 
 /** SQL condition: the completion falls in its mission's current period. */
 function inCurrentPeriod(now: number): SQL {
@@ -47,6 +48,16 @@ export async function listMissions(db: Db, filter: MissionFilter = {}): Promise<
       proofType: missionTemplates.proofType,
       points: missionTemplates.points,
       bonusPoints: missionTemplates.bonusPoints,
+      badge: {
+        id: badges.id,
+        name: badges.name,
+        emoji: badges.emoji,
+        color: badges.color,
+        prize: badges.prize,
+        maxHeld: badges.maxHeld,
+        points: badges.points,
+      },
+      held: heldCount(missions.userId, badges.id),
       userName: users.name,
       userEmail: users.email,
       approved: sql<number>`coalesce(sum(case when ${completions.status} = 'approved' and ${current} then 1 else 0 end), 0)`.mapWith(Number),
@@ -55,15 +66,17 @@ export async function listMissions(db: Db, filter: MissionFilter = {}): Promise<
     .from(missions)
     .innerJoin(missionTemplates, eq(missionTemplates.id, missions.templateId))
     .innerJoin(users, eq(users.id, missions.userId))
+    .leftJoin(badges, and(eq(badges.id, missionTemplates.badgeId), isNull(badges.archivedAt)))
     .leftJoin(completions, eq(completions.missionId, missions.id))
     .where(and(...where))
     .groupBy(missions.id)
     .orderBy(desc(missions.createdAt));
 
-  return rows.map(({ approved, pending, ...m }) => {
+  return rows.map(({ approved, pending, badge, held, ...m }) => {
     const range = periodRange(m.period, now);
     return {
       ...m,
+      badge: badge ? ({ ...badge, held } satisfies HeldBadge) : null,
       progress: {
         periodStart: range?.start ?? null,
         periodEnd: range?.end ?? null,

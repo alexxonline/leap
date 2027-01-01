@@ -25,6 +25,12 @@ const ADMIN_ROUTES: [string, string][] = [
   ['PUT', '/admin/settings'],
   ['GET', '/admin/cashouts'],
   ['POST', '/admin/cashouts/1/review'],
+  ['GET', '/admin/badges'],
+  ['POST', '/admin/badges'],
+  ['PATCH', '/admin/badges/1'],
+  ['DELETE', '/admin/badges/1'],
+  ['GET', '/admin/redemptions'],
+  ['POST', '/admin/redemptions/1/review'],
   ['GET', '/admin/storage'],
   ['GET', '/admin/storage/purge?status=approved&olderThanDays=0'],
   ['POST', '/admin/storage/purge'],
@@ -40,6 +46,9 @@ const USER_ROUTES: [string, string][] = [
   ['GET', '/me/points/history'],
   ['GET', '/me/cashouts'],
   ['POST', '/me/cashouts'],
+  ['GET', '/me/badges'],
+  ['GET', '/me/redemptions'],
+  ['POST', '/me/awards/1/redeem'],
 ];
 
 let t: TestEnv;

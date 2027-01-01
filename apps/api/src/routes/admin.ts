@@ -7,11 +7,14 @@ import {
   CASHOUT_STATUSES,
   COMPLETION_STATUSES,
   IMAGE_PURGE_STATUSES,
+  isEmoji,
   PERIODS,
   periodRange,
   PROOF_TYPES,
+  REDEMPTION_STATUSES,
   ROLES,
   type AdminCashout,
+  type AdminRedemption,
   type CompletionStatus,
   type ImagePurgeFilter,
   type ShrinkResult,
@@ -20,7 +23,18 @@ import {
 } from '@leap/shared';
 import { currentUser, requireAdmin } from '../auth/session';
 import type { Db } from '../db';
-import { cashouts, completions, missions, missionTemplates, pointEntries, users } from '../db/schema';
+import {
+  badgeAwards,
+  badges,
+  cashouts,
+  completions,
+  missions,
+  missionTemplates,
+  pointEntries,
+  redemptions,
+  users,
+} from '../db/schema';
+import { redemptionColumns } from '../lib/badges';
 import { listMissions } from '../lib/missions';
 import { creditApprovedCompletion, getSettings, saveSettings } from '../lib/points';
 import { imageResponse, imageSize, listedProof, shrinkImageProof } from '../lib/proof';
@@ -44,7 +58,27 @@ const templateInput = z.object({
   proofType: z.enum(PROOF_TYPES).nullable(),
   points: z.number().int().min(0).max(1_000_000),
   bonusPoints: z.number().int().min(0).max(1_000_000),
+  badgeId: z.number().int().nullable(),
 });
+
+const badgeInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  emoji: z.string().trim().max(32).refine(isEmoji, 'Use a single emoji'),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Use a #rrggbb color'),
+  prize: z.string().trim().min(1).max(200),
+  maxHeld: z.number().int().min(1).max(1000),
+  points: z.number().int().min(0).max(1_000_000),
+});
+
+/** Throws unless the badge exists and isn't archived. */
+async function assertBadgeUsable(db: Db, badgeId: number | null | undefined) {
+  if (badgeId == null) return;
+  const [badge] = await db
+    .select({ id: badges.id })
+    .from(badges)
+    .where(and(eq(badges.id, badgeId), isNull(badges.archivedAt)));
+  if (!badge) throw new HTTPException(400, { message: 'Badge not found' });
+}
 
 const settingsInput = z.object({
   pointsPerUnit: z.number().int().min(1).max(1_000_000),
@@ -150,6 +184,7 @@ export const admin = new Hono<AppEnv>()
     return c.json(rows);
   })
   .post('/templates', zValidator('json', templateInput), async (c) => {
+    await assertBadgeUsable(c.var.db, c.req.valid('json').badgeId);
     const [row] = await c.var.db
       .insert(missionTemplates)
       .values({ ...c.req.valid('json'), createdBy: currentUser(c).id, createdAt: Date.now() })
@@ -157,6 +192,7 @@ export const admin = new Hono<AppEnv>()
     return c.json(row, 201);
   })
   .patch('/templates/:id', idParam, zValidator('json', templateInput.partial()), async (c) => {
+    await assertBadgeUsable(c.var.db, c.req.valid('json').badgeId);
     const [row] = await c.var.db
       .update(missionTemplates)
       .set(c.req.valid('json'))
@@ -344,6 +380,66 @@ export const admin = new Hono<AppEnv>()
     }
     return c.json({ id: row.id, status: row.status, reviewedAt: row.reviewedAt });
   })
+
+  // ---- Badges ----
+  .get('/badges', async (c) => {
+    return c.json(await c.var.db.select().from(badges).where(isNull(badges.archivedAt)).orderBy(asc(badges.name)));
+  })
+  .post('/badges', zValidator('json', badgeInput), async (c) => {
+    const [row] = await c.var.db
+      .insert(badges)
+      .values({ ...c.req.valid('json'), createdBy: currentUser(c).id, createdAt: Date.now() })
+      .returning();
+    return c.json(row, 201);
+  })
+  .patch('/badges/:id', idParam, zValidator('json', badgeInput.partial()), async (c) => {
+    const [row] = await c.var.db
+      .update(badges)
+      .set(c.req.valid('json'))
+      .where(eq(badges.id, c.req.valid('param').id))
+      .returning();
+    if (!row) throw new HTTPException(404, { message: 'Badge not found' });
+    return c.json(row);
+  })
+  .delete('/badges/:id', idParam, async (c) => {
+    // Soft delete: missions stop awarding the badge, copies already earned can still be redeemed.
+    const { id } = c.req.valid('param');
+    await c.var.db.update(badges).set({ archivedAt: Date.now() }).where(eq(badges.id, id));
+    await c.var.db.update(missionTemplates).set({ badgeId: null }).where(eq(missionTemplates.badgeId, id));
+    return c.body(null, 204);
+  })
+  .get('/redemptions', zValidator('query', z.object({ status: z.enum(REDEMPTION_STATUSES).default('pending') })), async (c) => {
+    const rows = await c.var.db
+      .select({ ...redemptionColumns, userId: users.id, userName: users.name, userEmail: users.email })
+      .from(redemptions)
+      .innerJoin(badgeAwards, eq(badgeAwards.id, redemptions.awardId))
+      .innerJoin(badges, eq(badges.id, badgeAwards.badgeId))
+      .innerJoin(users, eq(users.id, badgeAwards.userId))
+      .where(eq(redemptions.status, c.req.valid('query').status))
+      .orderBy(desc(redemptions.createdAt))
+      .limit(200);
+    return c.json<AdminRedemption[]>(rows);
+  })
+  /** Mark delivered after handing over the prize: this uses up the badge. Rejecting leaves it with the user. */
+  .post(
+    '/redemptions/:id/review',
+    idParam,
+    zValidator('json', z.object({ status: z.enum(['delivered', 'rejected']) })),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const [row] = await c.var.db
+        .update(redemptions)
+        .set({ status: c.req.valid('json').status, reviewedAt: Date.now(), reviewedBy: currentUser(c).id })
+        .where(and(eq(redemptions.id, id), eq(redemptions.status, 'pending')))
+        .returning({ id: redemptions.id, status: redemptions.status, reviewedAt: redemptions.reviewedAt });
+      if (!row) {
+        const [exists] = await c.var.db.select({ id: redemptions.id }).from(redemptions).where(eq(redemptions.id, id));
+        if (!exists) throw new HTTPException(404, { message: 'Prize request not found' });
+        throw new HTTPException(409, { message: 'This prize request has already been reviewed' });
+      }
+      return c.json(row);
+    },
+  )
 
   // ---- Storage ----
   .get('/storage', async (c) => {

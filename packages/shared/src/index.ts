@@ -41,6 +41,8 @@ export interface MissionTemplate {
   points: number;
   /** Extra points credited once per period when the target is reached. */
   bonusPoints: number;
+  /** Badge earned once per period when the target is reached; null means none. */
+  badgeId: number | null;
   createdAt: number;
   archivedAt: number | null;
 }
@@ -68,6 +70,8 @@ export interface Mission {
   proofType: ProofType | null;
   points: number;
   bonusPoints: number;
+  /** Badge earned by reaching the target, with how many of it the user holds now. */
+  badge: HeldBadge | null;
   progress: Progress;
 }
 
@@ -137,7 +141,7 @@ export type ShrinkResult =
 
 // ---- Points ----
 
-export const POINT_ENTRY_KINDS = ['completion', 'bonus', 'cashout'] as const;
+export const POINT_ENTRY_KINDS = ['completion', 'bonus', 'cashout', 'badge'] as const;
 export type PointEntryKind = (typeof POINT_ENTRY_KINDS)[number];
 
 export const CASHOUT_STATUSES = ['pending', 'approved', 'rejected'] as const;
@@ -166,8 +170,10 @@ export interface PointEntry {
   kind: PointEntryKind;
   amount: number;
   createdAt: number;
-  /** Mission description, for completion and bonus entries. */
+  /** Mission description, for completion, bonus and badge entries. */
   description: string | null;
+  /** Badge that was converted to points, for badge entries. */
+  badgeName: string | null;
   /** Start of the period a bonus was earned for (0 for `once` missions). */
   periodStart: number | null;
   cashoutId: number | null;
@@ -196,6 +202,73 @@ export interface Cashout {
 }
 
 export interface AdminCashout extends Cashout {
+  userId: number;
+  userName: string;
+  userEmail: string;
+}
+
+// ---- Badges ----
+
+export const REDEMPTION_STATUSES = ['pending', 'delivered', 'rejected'] as const;
+export type RedemptionStatus = (typeof REDEMPTION_STATUSES)[number];
+
+/** True for exactly one emoji (including flags and multi-codepoint sequences). */
+export function isEmoji(value: string): boolean {
+  return (
+    /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value) && [...new Intl.Segmenter().segment(value)].length === 1
+  );
+}
+
+/** A badge definition, created by admins and attached to mission templates. */
+export interface Badge {
+  id: number;
+  name: string;
+  emoji: string;
+  /** Background color, as `#rrggbb`. */
+  color: string;
+  /** Real-world prize a user gets for redeeming one. */
+  prize: string;
+  /** How many unredeemed copies each user can hold. */
+  maxHeld: number;
+  /** Points credited instead of the badge when the user already holds `maxHeld`. */
+  points: number;
+  createdAt: number;
+  archivedAt: number | null;
+}
+
+export interface HeldBadge extends Omit<Badge, 'createdAt' | 'archivedAt'> {
+  /** Unredeemed copies the user holds, including those with a pending redemption. */
+  held: number;
+}
+
+/** One unredeemed copy of a badge. */
+export interface BadgeAward {
+  id: number;
+  /** Prize saved when the badge was earned, so later edits don't change it. */
+  prize: string;
+  createdAt: number;
+  /** True while a redemption request waits for an admin. */
+  requested: boolean;
+}
+
+/** A badge the user holds or can earn from an active mission. */
+export interface MyBadge extends HeldBadge {
+  awards: BadgeAward[];
+}
+
+/** A request to swap one earned badge for its prize. */
+export interface Redemption {
+  id: number;
+  badgeName: string;
+  emoji: string;
+  color: string;
+  prize: string;
+  status: RedemptionStatus;
+  createdAt: number;
+  reviewedAt: number | null;
+}
+
+export interface AdminRedemption extends Redemption {
   userId: number;
   userName: string;
   userEmail: string;

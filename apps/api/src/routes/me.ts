@@ -1,12 +1,13 @@
 import { zValidator } from '@hono/zod-validator';
-import { and, desc, eq } from 'drizzle-orm';
-import { pointsToCents, type Cashout, type PointEntry } from '@leap/shared';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { pointsToCents, type Cashout, type PointEntry, type Redemption } from '@leap/shared';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { currentUser, requireUser } from '../auth/session';
-import { cashouts, completions, missions, missionTemplates, pointEntries } from '../db/schema';
+import { badgeAwards, badges, cashouts, completions, missions, missionTemplates, pointEntries, redemptions } from '../db/schema';
+import { listMyBadges, redemptionColumns } from '../lib/badges';
 import { getMission, listMissions } from '../lib/missions';
 import { getBalance } from '../lib/points';
 import { imageResponse, imageSize, listedProof, parseProof, PROOF_BODY_LIMIT } from '../lib/proof';
@@ -33,7 +34,7 @@ const cashoutColumns = {
   reviewedAt: cashouts.reviewedAt,
 };
 
-/** Endpoints for the logged-in user's own missions and points. */
+/** Endpoints for the logged-in user's own missions, points and badges. */
 export const me = new Hono<AppEnv>()
   .use(requireUser)
   .get('/missions', async (c) => {
@@ -126,12 +127,15 @@ export const me = new Hono<AppEnv>()
         amount: pointEntries.amount,
         createdAt: pointEntries.createdAt,
         description: missionTemplates.description,
+        badgeName: badges.name,
         periodStart: pointEntries.periodStart,
         cashoutId: pointEntries.cashoutId,
       })
       .from(pointEntries)
       .leftJoin(missions, eq(missions.id, pointEntries.missionId))
       .leftJoin(missionTemplates, eq(missionTemplates.id, missions.templateId))
+      .leftJoin(badgeAwards, eq(badgeAwards.id, pointEntries.badgeAwardId))
+      .leftJoin(badges, eq(badges.id, badgeAwards.badgeId))
       .where(eq(pointEntries.userId, currentUser(c).id))
       .orderBy(desc(pointEntries.createdAt), desc(pointEntries.id))
       .limit(200);
@@ -170,4 +174,36 @@ export const me = new Hono<AppEnv>()
       .returning(cashoutColumns);
     if (!row) throw new HTTPException(409, { message: 'You already have a pending cash-out request' });
     return c.json<Cashout>(row, 201);
+  })
+  // ---- Badges ----
+  .get('/badges', async (c) => c.json(await listMyBadges(c.var.db, currentUser(c).id)))
+  .get('/redemptions', async (c) => {
+    const rows = await c.var.db
+      .select(redemptionColumns)
+      .from(redemptions)
+      .innerJoin(badgeAwards, eq(badgeAwards.id, redemptions.awardId))
+      .innerJoin(badges, eq(badges.id, badgeAwards.badgeId))
+      .where(eq(badgeAwards.userId, currentUser(c).id))
+      .orderBy(desc(redemptions.createdAt), desc(redemptions.id))
+      .limit(100);
+    return c.json<Redemption[]>(rows);
+  })
+  /** Requests the prize for one earned badge. The badge stays held until an admin marks the prize delivered. */
+  .post('/awards/:id/redeem', idParam, async (c) => {
+    const { id } = c.req.valid('param');
+    const [award] = await c.var.db
+      .select({ id: badgeAwards.id })
+      .from(badgeAwards)
+      .where(
+        and(eq(badgeAwards.id, id), eq(badgeAwards.userId, currentUser(c).id), isNull(badgeAwards.convertedPoints)),
+      );
+    if (!award) throw new HTTPException(404, { message: 'Badge not found' });
+    // The partial unique index `redemptions_one_open_idx` rejects a copy that is already requested or delivered.
+    const [row] = await c.var.db
+      .insert(redemptions)
+      .values({ awardId: id, createdAt: Date.now() })
+      .onConflictDoNothing()
+      .returning({ id: redemptions.id, status: redemptions.status });
+    if (!row) throw new HTTPException(409, { message: 'This badge has already been redeemed or requested' });
+    return c.json(row, 201);
   });
